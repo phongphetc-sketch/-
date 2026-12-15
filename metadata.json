@@ -1,0 +1,6 @@
+{
+  "name": "ระบบส่งรายงานและประเมินสมาชิกกลุ่ม",
+  "description": "โครงสร้างพื้นฐานและส่วนติดต่อผู้ใช้ภาษาไทยสำหรับระบบส่งรายงานและประเมินสมาชิกกลุ่ม (ข้อมูลจำลอง Module 1)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

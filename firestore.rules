@@ -1,0 +1,442 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global deny-by-default safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function normalizedAuthEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function pendingMemberToken() {
+      return 'pending:' + normalizedAuthEmail();
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(emailId) {
+      return emailId is string
+        && emailId.size() >= 3
+        && emailId.size() <= 254
+        && emailId == emailId.lower()
+        && emailId.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidRole(role) {
+      return role is string && (role == 'teacher' || role == 'student');
+    }
+
+    // --- Authoritative Allowlist & Role Lookups ---
+    function myAllowlistPath() {
+      return /databases/$(database)/documents/allowedUsers/$(normalizedAuthEmail());
+    }
+
+    function myAllowlistExists() {
+      return isSignedIn() && exists(myAllowlistPath());
+    }
+
+    function myAllowlist() {
+      return get(myAllowlistPath()).data;
+    }
+
+    function isAllowlistedActive() {
+      return myAllowlistExists()
+        && myAllowlist().isActive == true
+        && isValidRole(myAllowlist().role);
+    }
+
+    function myUserDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function isAuthorizedTeacher() {
+      return isAllowlistedActive()
+        && myAllowlist().role == 'teacher'
+        && exists(myUserDocPath())
+        && get(myUserDocPath()).data.role == 'teacher'
+        && get(myUserDocPath()).data.isActive == true;
+    }
+
+    function isCourseTeacher(courseId) {
+      return isAuthorizedTeacher()
+        && exists(/databases/$(database)/documents/courses/$(courseId))
+        && request.auth.uid in get(/databases/$(database)/documents/courses/$(courseId)).data.teacherIds;
+    }
+
+    function isEnrolledInCourse(courseId) {
+      return isAllowlistedActive()
+        && exists(/databases/$(database)/documents/enrollments/$(courseId + '__' + normalizedAuthEmail()));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAllowedUser(data, emailId) {
+      return data.keys().hasAll(['email', 'role', 'isActive', 'createdAt', 'updatedAt', 'createdByUid'])
+        && data.keys().hasOnly(['email', 'role', 'isActive', 'createdAt', 'updatedAt', 'createdByUid'])
+        && data.email is string
+        && data.email == emailId
+        && isValidEmailId(data.email)
+        && isValidRole(data.role)
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdByUid is string
+        && data.createdByUid.size() >= 1
+        && data.createdByUid.size() <= 128;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'studentId', 'isActive', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email == data.email.lower()
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 32))
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourse(data, courseId) {
+      return data.keys().hasAll(['courseId', 'name', 'courseCode', 'term', 'academicYear', 'teacherIds', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['courseId', 'name', 'courseCode', 'term', 'academicYear', 'teacherIds', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.courseId is string
+        && data.courseId == courseId
+        && isValidId(data.courseId)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 160
+        && data.courseCode is string
+        && data.courseCode.size() >= 1
+        && data.courseCode.size() <= 32
+        && data.term is string
+        && data.term.size() >= 1
+        && data.term.size() <= 16
+        && data.academicYear is string
+        && data.academicYear.size() >= 4
+        && data.academicYear.size() <= 8
+        && data.teacherIds is list
+        && data.teacherIds.size() >= 1
+        && data.teacherIds.size() <= 20
+        && data.teacherIds[0] is string
+        && data.createdBy is string
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnrollment(data, enrollmentId) {
+      return data.keys().hasAll(['enrollmentId', 'courseId', 'studentUid', 'studentId', 'studentNumber', 'fullName', 'email', 'createdAt'])
+        && data.keys().hasOnly(['enrollmentId', 'courseId', 'studentUid', 'studentId', 'studentNumber', 'fullName', 'email', 'createdAt'])
+        && data.enrollmentId is string
+        && data.enrollmentId == enrollmentId
+        && data.courseId is string
+        && isValidId(data.courseId)
+        && data.email is string
+        && isValidEmailId(data.email)
+        && enrollmentId == (data.courseId + '__' + data.email)
+        && (data.studentUid == null || (data.studentUid is string && isValidId(data.studentUid)))
+        && data.studentId is string
+        && data.studentId.size() >= 1
+        && data.studentId.size() <= 32
+        && (data.studentNumber is int || data.studentNumber is float)
+        && data.studentNumber >= 1
+        && data.studentNumber <= 9999
+        && data.fullName is string
+        && data.fullName.size() >= 1
+        && data.fullName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGroup(data, groupId) {
+      return data.keys().hasAll(['groupId', 'courseId', 'name', 'memberUids', 'leaderUid', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['groupId', 'courseId', 'name', 'memberUids', 'leaderUid', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.groupId is string
+        && data.groupId == groupId
+        && isValidId(data.groupId)
+        && data.courseId is string
+        && isValidId(data.courseId)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 30
+        && data.memberUids[0] is string
+        && data.leaderUid is string
+        && data.leaderUid.size() >= 1
+        && data.leaderUid.size() <= 265
+        && data.leaderUid in data.memberUids
+        && data.createdBy is string
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: allowedUsers/{emailId} ---
+    match /allowedUsers/{emailId} {
+      allow get: if isSignedIn()
+        && isValidEmailId(emailId)
+        && (emailId == normalizedAuthEmail() || isAuthorizedTeacher());
+
+      allow list: if isAuthorizedTeacher();
+
+      allow create: if isAuthorizedTeacher()
+        && isValidEmailId(emailId)
+        && isValidAllowedUser(incoming(), emailId)
+        && emailId != normalizedAuthEmail()
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAuthorizedTeacher()
+        && isValidEmailId(emailId)
+        && isValidAllowedUser(incoming(), emailId)
+        && emailId != normalizedAuthEmail()
+        && existing().role != 'teacher'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt'])
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // --- Collection: users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && ((userId == request.auth.uid && isAllowlistedActive()) || isAuthorizedTeacher());
+
+      allow list: if isAuthorizedTeacher();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isAllowlistedActive()
+        && isValidUser(incoming(), userId)
+        && incoming().email == normalizedAuthEmail()
+        && incoming().role == myAllowlist().role
+        && incoming().isActive == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && (
+          (
+            userId == request.auth.uid
+            && isAllowlistedActive()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            && incoming().uid == existing().uid
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().isActive == existing().isActive
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+          )
+          ||
+          (
+            isAuthorizedTeacher()
+            && userId != request.auth.uid
+            && existing().role != 'teacher'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'studentId', 'updatedAt'])
+            && incoming().uid == existing().uid
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection: courses/{courseId} ---
+    match /courses/{courseId} {
+      allow get: if isAllowlistedActive()
+        && isValidId(courseId)
+        && (
+          (isAuthorizedTeacher() && request.auth.uid in existing().teacherIds)
+          || isEnrolledInCourse(courseId)
+        );
+
+      allow list: if isAllowlistedActive()
+        && (
+          (isAuthorizedTeacher() && request.auth.uid in existing().teacherIds)
+          || isEnrolledInCourse(existing().courseId)
+        );
+
+      allow create: if isAuthorizedTeacher()
+        && isValidId(courseId)
+        && isValidCourse(incoming(), courseId)
+        && request.auth.uid in incoming().teacherIds
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAuthorizedTeacher()
+        && isValidId(courseId)
+        && isValidCourse(incoming(), courseId)
+        && request.auth.uid in existing().teacherIds
+        && request.auth.uid in incoming().teacherIds
+        && incoming().diff(existing()).affectedKeys().hasOnly(['courseCode', 'name', 'term', 'academicYear', 'updatedAt'])
+        && incoming().courseId == existing().courseId
+        && incoming().teacherIds == existing().teacherIds
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // --- Collection: enrollments/{enrollmentId} ---
+    match /enrollments/{enrollmentId} {
+      allow get: if isAllowlistedActive()
+        && (
+          isCourseTeacher(existing().courseId)
+          || existing().email == normalizedAuthEmail()
+          || existing().studentUid == request.auth.uid
+          || isEnrolledInCourse(existing().courseId)
+        );
+
+      allow list: if isAllowlistedActive()
+        && (
+          isCourseTeacher(existing().courseId)
+          || existing().email == normalizedAuthEmail()
+          || existing().studentUid == request.auth.uid
+          || isEnrolledInCourse(existing().courseId)
+        );
+
+      allow create: if isAuthorizedTeacher()
+        && isValidEnrollment(incoming(), enrollmentId)
+        && isCourseTeacher(incoming().courseId)
+        && exists(/databases/$(database)/documents/courses/$(incoming().courseId))
+        && incoming().createdAt == request.time;
+
+      allow update: if isAllowlistedActive()
+        && isValidEnrollment(incoming(), enrollmentId)
+        && (
+          // Course teacher may update roster details (except courseId/email/createdAt)
+          (
+            isCourseTeacher(existing().courseId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['studentUid', 'studentId', 'studentNumber', 'fullName'])
+            && incoming().enrollmentId == existing().enrollmentId
+            && incoming().courseId == existing().courseId
+            && incoming().email == existing().email
+            && incoming().createdAt == existing().createdAt
+          )
+          ||
+          // Student links their own Auth UID on login when enrollment.email matches and studentUid was null
+          (
+            existing().email == normalizedAuthEmail()
+            && existing().studentUid == null
+            && incoming().studentUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['studentUid'])
+          )
+        );
+
+      allow delete: if isAuthorizedTeacher()
+        && isCourseTeacher(existing().courseId);
+    }
+
+    // --- Collection: groups/{groupId} ---
+    match /groups/{groupId} {
+      allow get: if isAllowlistedActive()
+        && isValidId(groupId)
+        && (
+          isCourseTeacher(existing().courseId)
+          || request.auth.uid in existing().memberUids
+          || pendingMemberToken() in existing().memberUids
+          || isEnrolledInCourse(existing().courseId)
+        );
+
+      allow list: if isAllowlistedActive()
+        && (
+          isCourseTeacher(existing().courseId)
+          || request.auth.uid in existing().memberUids
+          || pendingMemberToken() in existing().memberUids
+          || isEnrolledInCourse(existing().courseId)
+        );
+
+      allow create: if isAuthorizedTeacher()
+        && isValidId(groupId)
+        && isValidGroup(incoming(), groupId)
+        && isCourseTeacher(incoming().courseId)
+        && exists(/databases/$(database)/documents/courses/$(incoming().courseId))
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAllowlistedActive()
+        && isValidId(groupId)
+        && isValidGroup(incoming(), groupId)
+        && (
+          // Course teacher may update group name, members, and leader
+          (
+            isCourseTeacher(existing().courseId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'memberUids', 'leaderUid', 'updatedAt'])
+            && incoming().groupId == existing().groupId
+            && incoming().courseId == existing().courseId
+            && incoming().createdBy == existing().createdBy
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+          )
+          ||
+          // Enrolled student replaces only their own pending:email token with their verified Auth UID on login
+          (
+            isEnrolledInCourse(existing().courseId)
+            && pendingMemberToken() in existing().memberUids
+            && !(request.auth.uid in existing().memberUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'leaderUid', 'updatedAt'])
+            && incoming().groupId == existing().groupId
+            && incoming().courseId == existing().courseId
+            && incoming().name == existing().name
+            && incoming().createdBy == existing().createdBy
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().memberUids.toSet() == existing().memberUids.toSet().difference([pendingMemberToken()].toSet()).union([request.auth.uid].toSet())
+            && (
+              (existing().leaderUid == pendingMemberToken() && incoming().leaderUid == request.auth.uid)
+              || (existing().leaderUid != pendingMemberToken() && incoming().leaderUid == existing().leaderUid)
+            )
+          )
+        );
+
+      allow delete: if isAuthorizedTeacher()
+        && isValidId(groupId)
+        && isCourseTeacher(existing().courseId);
+    }
+  }
+}

@@ -1,0 +1,305 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile synchronized from an active allowlist record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Normalized lowercase email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the UI.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["teacher", "student"],
+          "description": "Authoritative user role derived from allowedUsers."
+        },
+        "studentId": {
+          "type": "string",
+          "description": "Optional student identifier assigned by a teacher.",
+          "maxLength": 32
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the account is currently active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AllowedUser": {
+      "title": "AllowedUser",
+      "description": "Authoritative email allowlist entry controlling access and role assignment.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Trimmed, lowercase email matching the document ID.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "role": {
+          "type": "string",
+          "enum": ["teacher", "student"],
+          "description": "Role granted to this allowlisted email."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether this email is permitted to access the application."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "Auth UID of the Teacher who created the entry or manual console bootstrap marker.",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "email",
+        "role",
+        "isActive",
+        "createdAt",
+        "updatedAt",
+        "createdByUid"
+      ]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Course managed by one or more teachers.",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "courseCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "term": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 8
+        },
+        "teacherIds": {
+          "type": "array",
+          "description": "Array of Firebase Auth UIDs of teachers managing this course."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "courseId",
+        "name",
+        "courseCode",
+        "term",
+        "academicYear",
+        "teacherIds",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "Student roster enrollment in a course.",
+      "type": "object",
+      "properties": {
+        "enrollmentId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 384
+        },
+        "courseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentUid": {
+          "type": "string",
+          "description": "Firebase Auth UID once linked, or null before first login."
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "studentNumber": {
+          "type": "number"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "enrollmentId",
+        "courseId",
+        "studentUid",
+        "studentId",
+        "studentNumber",
+        "fullName",
+        "email",
+        "createdAt"
+      ]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Student group within a course with designated leader.",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Student UIDs (or pending:email tokens until student first login)."
+        },
+        "leaderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 265
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "groupId",
+        "courseId",
+        "name",
+        "memberUids",
+        "leaderUid",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles keyed by Firebase Auth UID."
+    },
+    "/allowedUsers/{emailId}": {
+      "schema": { "$ref": "#/entities/AllowedUser" },
+      "description": "Authoritative email allowlist keyed by trimmed lowercase email."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Academic courses managed by teachers."
+    },
+    "/enrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/Enrollment" },
+      "description": "Course student enrollments keyed deterministically by courseId__email."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Student groups per course with designated submitter leaderUid."
+    }
+  }
+}
